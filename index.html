@@ -28,6 +28,11 @@
     summary { cursor: pointer; font-weight: 700; }
     ul { padding-left: 20px; margin: 8px 0; }
     .enemy { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; }
+    .theme { display: flex; gap: 8px; align-items: center; margin: 0 0 16px; flex-wrap: wrap; }
+    .theme > span { color: var(--muted); margin-right: 4px; }
+    .theme button { display: inline-block; width: auto; flex: 1 1 140px; margin: 0; padding: 12px 14px; font-size: 16px;
+      background: transparent; color: var(--fg); border: 2px solid #2a3550; }
+    .theme button[aria-pressed="true"] { border-color: #e8b84a; color: #f6d980; background: rgba(232,184,74,0.12); }
     #desk-hud { position: fixed; z-index: 5; left: 0; right: 0; bottom: 12px; text-align: center; color: var(--muted); font-size: 14px; pointer-events: none; }
     #crosshair { position: fixed; z-index: 5; left: 50%; top: 50%; width: 14px; height: 14px; margin: -7px 0 0 -7px; border: 2px solid var(--accent); border-radius: 50%; pointer-events: none; }
   </style>
@@ -47,6 +52,11 @@
       <h1>裂隙<span>獵人</span></h1>
       <p class="sub">Rift Hunters · Meta Quest 3 混合實境 (MR) 射擊</p>
       <div id="status">檢查裝置中…</div>
+      <div class="theme" role="group" aria-label="布景">
+        <span>布景</span>
+        <button type="button" data-theme="palace" aria-pressed="true">歐洲皇宮</button>
+        <button type="button" data-theme="real" aria-pressed="false">真實房間</button>
+      </div>
       <button id="btn-xr" disabled>進入 MR 混合實境</button>
       <button id="btn-desktop">桌機預覽（滑鼠操作）</button>
 
@@ -56,6 +66,7 @@
           <li>遊戲會讀取 Quest 3 的<b>空間設定 (Space Setup)</b> 房間掃描。外星生物會從你家<b>真實的牆面和天花板</b>打開裂隙鑽出來。</li>
           <li><b>扳機 (Trigger)</b>：射擊，左右手各一把槍。</li>
           <li><b>B / Y 鍵</b>：顯示或隱藏房間掃描網格。</li>
+          <li><b>按下搖桿</b>：切換「歐洲皇宮」布景，牆面、地板、天花板會變成凡爾賽宮風格；真實的門、窗、家具仍然看得到。</li>
           <li>真實的家具會擋住躲在後面的敵人，子彈打到牆會留下焦痕。</li>
           <li>每清完一波會恢復 1 點生命，共 5 點。</li>
         </ul>
@@ -78,7 +89,7 @@
     </div>
   </div>
   <div id="crosshair" hidden></div>
-  <div id="desk-hud" hidden>滑鼠左鍵射擊 · 右鍵拖曳或點擊鎖定滑鼠來瞄準 · WASD 移動 · M 顯示房間網格 · Esc 解除滑鼠鎖定</div>
+  <div id="desk-hud" hidden>滑鼠左鍵射擊 · 右鍵拖曳或點擊鎖定滑鼠來瞄準 · WASD 移動 · M 房間網格 · P 切換皇宮布景 · Esc 解除滑鼠鎖定</div>
   <script type="module" src="./src/main.js"></script>
 </body>
 </html>

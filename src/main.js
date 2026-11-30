@@ -6,6 +6,7 @@ import { Effects } from './effects.js';
 import { makeBlaster, Bullets, segmentHitsSphere } from './weapons.js';
 import { Enemies } from './enemies.js';
 import { WristHud, MessagePanel, FONT } from './hud.js';
+import { Palace } from './palace.js';
 
 const $ = (id) => document.getElementById(id);
 const ui = {
@@ -43,6 +44,7 @@ const sfx = new Sfx(camera, scene);
 const fx = new Effects(scene, camera);
 const bullets = new Bullets(scene);
 const enemies = new Enemies(scene, room, fx, sfx);
+const palace = new Palace(scene, renderer);
 const hud = new WristHud();
 const msg = new MessagePanel();
 scene.add(msg.mesh);
@@ -61,6 +63,38 @@ const game = {
   invuln: 0,
 };
 try { game.best = Number(localStorage.getItem('rift-best') || 0); } catch { /* 無法存取 */ }
+game.theme = 'palace';
+try { game.theme = localStorage.getItem('rift-theme') || 'palace'; } catch { /* 無法存取 */ }
+let palaceDirty = true;
+let palaceRebuildTimer = 0;
+
+// ---------- 布景（皇宮 / 真實房間） ----------
+function applyTheme() {
+  updateHead();
+  if (game.theme === 'palace' && room.hasData) {
+    if (palaceDirty) {
+      palace.build(room.surfaces(), head, room.hasGlobalMesh);
+      palaceDirty = false;
+    }
+    palace.show(head);
+    room.extraColliders = palace.colliders;
+  } else {
+    if (palace.visible) palace.hide(head);
+    room.extraColliders = [];
+  }
+}
+
+function setTheme(theme) {
+  game.theme = theme;
+  try { localStorage.setItem('rift-theme', theme); } catch { /* 無法存取 */ }
+  for (const b of document.querySelectorAll('[data-theme]')) b.setAttribute('aria-pressed', String(b.dataset.theme === theme));
+  if (game.mode !== 'none') applyTheme();
+}
+
+function toggleTheme() {
+  setTheme(game.theme === 'palace' ? 'real' : 'palace');
+  sfx.play('wave', null, 0.5, game.theme === 'palace' ? 1.5 : 0.8);
+}
 
 const head = new THREE.Vector3();
 const headFwd = new THREE.Vector3();
@@ -270,9 +304,11 @@ function scanningUpdate() {
     const lines = [`平面 ${room.planeCount} 個、網格 ${room.meshCount} 個`];
     const sum = room.summary();
     if (sum) lines.push(sum.length > 40 ? sum.slice(0, 40) + '…' : sum);
-    lines.push('扣下扳機開始遊戲 · 按 B/Y 顯示掃描網格');
+    lines.push('扣扳機開始 · 按下搖桿切換皇宮布景');
     showMsg('房間掃描已載入', lines);
     setState('ready');
+    palaceDirty = true;
+    applyTheme();
     return;
   }
   const session = game.session;
@@ -293,6 +329,8 @@ function scanningUpdate() {
     room.buildVirtual(head, { visible: false });
     showMsg('使用虛擬房間', ['讀不到房間掃描資料（可能未授權或未完成空間設定）', '扣下扳機開始遊戲'], { color: '#ffb02e' });
     setState('ready');
+    palaceDirty = true;
+    applyTheme();
   }
 }
 
@@ -309,6 +347,8 @@ function pollButtons() {
     const now = gp.buttons.map((b) => b.pressed);
     // 4 = A/X、5 = B/Y（xr-standard 對應）
     if (now[5] && !prev[5]) room.toggleViz();
+    // 3 = 搖桿按下：切換皇宮布景
+    if (now[3] && !prev[3] && game.state !== 'scanning') toggleTheme();
     if (now[4] && !prev[4]) onTriggerPressed();
     prevButtons.set(c, now);
   }
@@ -323,7 +363,11 @@ function loop(time, frame) {
   if (frame) {
     const ref = renderer.xr.getReferenceSpace();
     const changed = room.updateFromXR(frame, ref);
-    if (changed && game.state !== 'scanning' && room.source === 'xr') room.reveal();
+    if (changed && game.state !== 'scanning' && room.source === 'xr') {
+      room.reveal();
+      palaceDirty = true;
+      palaceRebuildTimer = 1; // 資料稍後可能還會更新，等 1 秒再重建布景
+    }
     pollButtons();
   }
   updateHead();
@@ -361,6 +405,11 @@ function loop(time, frame) {
   }
 
   if (game.state !== 'idle') enemies.update(dt, head, { onPlayerHit });
+  if (palaceRebuildTimer > 0) {
+    palaceRebuildTimer -= dt;
+    if (palaceRebuildTimer <= 0 && game.theme === 'palace') applyTheme();
+  }
+  palace.update(dt);
   fx.update(dt);
   room.update(dt);
   msg.update(dt);
@@ -396,6 +445,7 @@ const desktop = {
     window.addEventListener('keydown', (e) => {
       this.keys.add(e.code);
       if (game.mode === 'desktop' && e.code === 'KeyM') room.toggleViz();
+      if (game.mode === 'desktop' && e.code === 'KeyP') toggleTheme();
     });
     window.addEventListener('keyup', (e) => this.keys.delete(e.code));
   },
@@ -416,7 +466,9 @@ const desktop = {
     guns.push(this.gun);
     attachHud(camera);
     setState('ready');
-    showMsg('裂隙獵人', ['桌機預覽：滑鼠瞄準、按住左鍵射擊', 'WASD 移動 · M 顯示房間網格', '點擊開始'], {});
+    palaceDirty = true;
+    applyTheme();
+    showMsg('裂隙獵人', ['桌機預覽：滑鼠瞄準、按住左鍵射擊', 'WASD 移動 · M 房間網格 · P 切換皇宮布景', '點擊開始'], {});
   },
   update(dt) {
     camera.rotation.order = 'YXZ';
@@ -467,6 +519,9 @@ function onSessionEnd() {
   bullets.clear();
   setState('idle');
   msg.mesh.visible = false;
+  palace.hide();
+  palace.group.visible = false;
+  room.extraColliders = [];
   ui.overlay.hidden = false;
 }
 
@@ -476,6 +531,8 @@ async function init() {
   renderer.setAnimationLoop(loop);
   ui.btnDesk.addEventListener('click', () => { sfx.resume(); desktop.start(); });
   ui.btnXR.addEventListener('click', startXR);
+  for (const b of document.querySelectorAll('[data-theme]')) b.addEventListener('click', () => setTheme(b.dataset.theme));
+  setTheme(game.theme);
   // 先載入中文字型，讓頭盔裡的文字面板正常顯示
   try { await document.fonts.load(`bold 48px ${FONT}`, '裂隙獵人第波房間掃描遊戲結束分數'); } catch { /* ignore */ }
   let arOK = false;
@@ -490,4 +547,4 @@ async function init() {
 init();
 
 // 方便除錯
-window.__rift = { game, room, enemies, bullets, scene, camera, renderer, startXR, desktop };
+window.__rift = { game, room, enemies, bullets, scene, camera, renderer, startXR, desktop, palace, setTheme };

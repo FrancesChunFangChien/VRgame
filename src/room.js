@@ -21,6 +21,8 @@ export class Room {
     this.entries = new Map(); // XRPlane / XRMesh -> { mesh, viz, time, space }
     this.virtual = [];
     this.colliders = [];
+    this.extraColliders = []; // 例如皇宮布景的虛擬牆面
+    this.virtualSurfaces = [];
     this.source = 'none'; // 'xr' | 'virtual' | 'none'
     this.planeCount = 0;
     this.meshCount = 0;
@@ -219,6 +221,36 @@ export class Room {
     add(new THREE.BoxGeometry(1.2, 0.75, 0.7), furnMat, 1.2, 0.375, -1.2, 0, 0.3, 'table');
     add(new THREE.BoxGeometry(1.8, 0.85, 0.8), furnMat, -1.3, 0.425, 1.0, 0, -0.2, 'couch');
 
+    // 給布景系統用的表面描述（世界座標）
+    const P = (x, y, z) => new THREE.Vector3(cx + x, y, cz + z);
+    const hw = W / 2, hd = D / 2;
+    const S = (label, normal, ...pts) => ({ label, normal: normal.clone(), points: pts });
+    this.virtualSurfaces = [
+      S('floor', new THREE.Vector3(0, 1, 0), P(-hw, 0, -hd), P(hw, 0, -hd), P(hw, 0, hd), P(-hw, 0, hd)),
+      S('ceiling', new THREE.Vector3(0, -1, 0), P(-hw, H, -hd), P(hw, H, -hd), P(hw, H, hd), P(-hw, H, hd)),
+      S('wall', new THREE.Vector3(0, 0, 1), P(-hw, 0, -hd), P(hw, 0, -hd), P(hw, H, -hd), P(-hw, H, -hd)),
+      S('wall', new THREE.Vector3(0, 0, -1), P(-hw, 0, hd), P(hw, 0, hd), P(hw, H, hd), P(-hw, H, hd)),
+      S('wall', new THREE.Vector3(1, 0, 0), P(-hw, 0, -hd), P(-hw, 0, hd), P(-hw, H, hd), P(-hw, H, -hd)),
+      S('wall', new THREE.Vector3(-1, 0, 0), P(hw, 0, -hd), P(hw, 0, hd), P(hw, H, hd), P(hw, H, -hd)),
+    ];
+    if (visible) {
+      // 桌機預覽：加一扇窗、一扇門、一幅掛畫，展示布景效果
+      const deco = (label, color, w, h, x, y, z, ry) => {
+        const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshLambertMaterial({ color }));
+        m.position.set(cx + x, y, cz + z);
+        m.rotation.y = ry;
+        m.userData.label = label;
+        this.group.add(m);
+        this.virtual.push(m);
+        m.updateMatrixWorld(true);
+        const corners = [[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2], [-w / 2, h / 2]].map(([a, b]) => new THREE.Vector3(a, b, 0).applyMatrix4(m.matrixWorld));
+        this.virtualSurfaces.push(S(label, new THREE.Vector3(0, 0, 1).applyQuaternion(m.quaternion), ...corners));
+      };
+      deco('window', 0x9cc8ff, 1.3, 1.5, 0.6, 1.45, -hd + 0.01, 0);
+      deco('door', 0x5a3c26, 0.9, 2.05, hw - 0.01, 1.025, 0.9, -Math.PI / 2);
+      deco('wall art', 0x445566, 0.8, 0.6, -hw + 0.01, 1.6, -0.6, Math.PI / 2);
+    }
+
     this.source = this.entries.size ? 'xr' : 'virtual';
     this._rebuildColliders();
     this.bounds.set(new THREE.Vector3(cx - W / 2, 0, cz - D / 2), new THREE.Vector3(cx + W / 2, H, cz + D / 2));
@@ -231,15 +263,36 @@ export class Room {
       m.geometry.dispose();
     }
     this.virtual = [];
+    this.virtualSurfaces = [];
+  }
+
+  get hasGlobalMesh() {
+    for (const e of this.entries.values()) if (e.kind === 'mesh' && e.label === 'global mesh') return true;
+    return this.source === 'virtual';
+  }
+
+  // 平面類表面（牆、地板、天花板、門窗…）的世界座標，給布景系統使用
+  surfaces() {
+    if (this.source === 'virtual') return this.virtualSurfaces;
+    const out = [];
+    for (const e of this.entries.values()) {
+      if (e.kind !== 'plane' || !e.posed) continue;
+      const pos = e.mesh.geometry.attributes.position;
+      const points = [];
+      for (let i = 0; i < pos.count; i++) points.push(new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(e.mesh.matrixWorld));
+      const normal = new THREE.Vector3(0, 1, 0).transformDirection(e.mesh.matrixWorld);
+      out.push({ label: String(e.label).toLowerCase(), normal, points });
+    }
+    return out;
   }
 
   // ---------- 查詢 ----------
   raycast(origin, dir, far = 20) {
-    if (!this.colliders.length) return null;
+    if (!this.colliders.length && !this.extraColliders.length) return null;
     this.raycaster.set(origin, dir);
     this.raycaster.near = 0;
     this.raycaster.far = far;
-    const hits = this.raycaster.intersectObjects(this.colliders, false);
+    const hits = this.raycaster.intersectObjects(this.extraColliders.length ? [...this.colliders, ...this.extraColliders] : this.colliders, false);
     if (!hits.length) return null;
     const h = hits[0];
     const normal = new THREE.Vector3(0, 1, 0);
